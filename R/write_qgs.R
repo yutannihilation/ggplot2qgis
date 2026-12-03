@@ -158,19 +158,32 @@ QGS_BASEMAPS <- list(
 #' symbol-wide opacity — which could not render a translucent fill under
 #' an opaque border. Which colors it applies to is what the plotting
 #' package draws with it: ggplot2 gives a polygon's interior its `alpha`
-#' and leaves the border opaque, applies it to a line's own color, and to
-#' both colors of a point marker; tmap's two alphas belong to `fill` and
-#' `col` respectively. Like the other constants, an `alpha` that varies by
+#' but not its border, applies it to a line's own color, and to both
+#' colors of a point marker; tmap's two alphas belong to `fill` and `col`
+#' respectively. Like the other constants, an `alpha` that varies by
 #' feature is dropped down to the first feature's value, with a warning.
 #'
+#' An alpha a constant color carries itself (`fill = "#FF000080"`,
+#' `colour = "transparent"`) is carried over the way the plotting package
+#' combines the two: in ggplot2 an `alpha` replaces it wherever that
+#' `alpha` applies, and tmap multiplies it with `fill_alpha` / `col_alpha`.
+#' This is also how tmap spells what it does not draw: the interior of
+#' `tm_borders()` and the border of `tm_fill()` are fully transparent
+#' colors.
+#'
 #' An alpha of 0 means "not drawn", like an NA color, and a layer with
-#' nothing left to draw is an error. The classes of a graduated or
+#' nothing left to draw is an error. A fully transparent constant color
+#' (`"transparent"`, `"#00000000"`) has an alpha of 0 too, so a layer
+#' drawn only in such colors is an error as well — e.g. an invisible
+#' rectangle that only widens the plot's range. Leave such a layer out of
+#' the plot and set the range with [ggplot2::coord_sf()]'s `xlim`/`ylim`
+#' instead, which the project's view follows. The classes of a graduated or
 #' categorized renderer carry the alpha too, as does the data-defined
 #' color expression of `gradient_style = "continuous"`, but the
 #' renderer's `[source]` color ramp stays opaque: it is the palette rather
 #' than the rendering opacity, so re-classifying the layer in QGIS drops
-#' the transparency. An alpha a color carries itself
-#' (`colour = "#FF000080"`) is not carried over — only its RGB part is.
+#' the transparency. The alpha of a color that a scale maps the data to is
+#' not carried over — only its RGB part is.
 #'
 #' # Text and labels
 #'
@@ -1355,27 +1368,50 @@ qgs_point_marker <- function(const, i) {
 
 # Where a layer's constant `fill`/`colour` go, and how opaque each slot
 # is, following how ggplot2 draws them: `alpha` applies to a polygon's
-# interior only (its border stays opaque), to a line's own color, and to
+# interior only (not to its border), to a line's own color, and to
 # both colors of a point marker. Which slots a marker draws at all depends
 # on its shape (QGS_PCH$band): R draws pch 0-6 with `colour` alone and
 # fills pch 15-20 with it, using `fill` only for pch 21-25 — so a `fill`
 # mapped to a shape that does not draw it would render something ggplot2
 # does not, which is an error. An alpha of 0 makes the slot "not drawn",
 # the same as an NA color.
+#
+# Where no `alpha` applies, a constant color keeps the alpha channel it
+# came with ("transparent", "#RRGGBBAA"); a given `alpha` replaces it, as
+# ggplot2's alpha() does. A mapped color's opacity is the scale's business.
 qgs_color_slots <- function(geometry, const, marker, mapped_aes, i) {
-  alpha <- qgs_alpha(const$alpha)
   fill <- const$fill
   col <- const$colour
+  # NULL when no `alpha` is given, which is not an opaque one: only a
+  # given `alpha` overrides the alpha of the color itself.
+  alpha <- if (!is.null(const$alpha) && !is.na(const$alpha)) {
+    qgs_alpha(const$alpha)
+  }
+  slot_alpha <- function(aes, mapped = aes %in% mapped_aes) {
+    if (!is.null(alpha)) {
+      alpha
+    } else if (mapped) {
+      QGS_OPAQUE
+    } else {
+      qgs_color_alpha(const[[aes]])
+    }
+  }
   fill_alpha <- QGS_OPAQUE
   stroke_alpha <- QGS_OPAQUE
   if (geometry == "Polygon") {
-    fill_alpha <- alpha
+    fill_alpha <- slot_alpha("fill")
+    # ggplot2 draws the border with `colour` as it is, whatever `alpha`.
+    if (!"colour" %in% mapped_aes) {
+      stroke_alpha <- qgs_color_alpha(col)
+    }
   } else if (geometry == "LineString") {
-    stroke_alpha <- alpha
+    # A line has one color, the varying one whichever aesthetic is mapped.
+    stroke_alpha <- slot_alpha("colour", mapped = !is.null(mapped_aes))
   } else {
-    fill_alpha <- alpha
-    stroke_alpha <- alpha
-    if (marker$band != "bordered") {
+    stroke_alpha <- slot_alpha("colour")
+    if (marker$band == "bordered") {
+      fill_alpha <- slot_alpha("fill")
+    } else {
       if (identical(mapped_aes, "fill")) {
         stop(
           "layer ", i, ": `fill` is mapped to data but shape ",
@@ -1385,13 +1421,15 @@ qgs_color_slots <- function(geometry, const, marker, mapped_aes, i) {
       }
       # The interior of an open shape is never drawn, and a solid one is
       # filled with `colour`.
-      fill <- if (marker$band == "solid") col
-      if (marker$band == "open") {
-        fill_alpha <- QGS_OPAQUE
-      } else if (!is.null(mapped_aes)) {
-        # The one color of a solid shape varies per feature, and a QGIS
-        # symbol varies one color property: the marker loses its border.
-        col <- NULL
+      fill <- NULL
+      if (marker$band == "solid") {
+        fill <- col
+        fill_alpha <- stroke_alpha
+        if (!is.null(mapped_aes)) {
+          # The one color of a solid shape varies per feature, and a QGIS
+          # symbol varies one color property: the marker loses its border.
+          col <- NULL
+        }
       }
     }
   }
@@ -1407,6 +1445,22 @@ qgs_color_slots <- function(geometry, const, marker, mapped_aes, i) {
     fill_alpha = fill_alpha,
     stroke_alpha = stroke_alpha
   )
+}
+
+# The alpha channel of a constant color ("transparent", "#RRGGBBAA") as
+# QGIS's 0..255. grDevices::col2rgb() drops it unless asked, which would
+# paint a color meant not to be drawn fully opaque. No color (NULL, or the
+# NA it comes from) has nothing to be transparent.
+qgs_color_alpha <- function(color) {
+  if (is.null(color) || is.na(color[[1L]])) {
+    return(QGS_OPAQUE)
+  }
+  unname(grDevices::col2rgb(color[[1L]], alpha = TRUE)[4L, 1L])
+}
+
+# Two 0..255 alphas applied on top of each other.
+qgs_multiply_alpha <- function(a, b) {
+  as.integer(round(a * b / QGS_OPAQUE))
 }
 
 # An 0..1 alpha (ggplot2's `alpha`, tmap's `fill_alpha`/`col_alpha`) as
@@ -1590,7 +1644,9 @@ qgs_categorized_style <- function(scale, attribute, i) {
   style_categorized(attribute, as.character(values), colors)
 }
 
-# NULL (or NA, its data.frame-layer source) stays NULL: "not drawn".
+# NULL (or NA, its data.frame-layer source) stays NULL: "not drawn". RGB
+# only: a color's opacity is its slot's alpha (see qgs_color_slots() and
+# its tmap counterpart), so the alpha channel is dropped here.
 qgs_rgb <- function(color) {
   if (is.null(color) || is.na(color[[1L]])) {
     return(NULL)

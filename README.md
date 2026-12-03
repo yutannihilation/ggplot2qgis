@@ -258,8 +258,10 @@ write_qgs(x, "land.qgs")
 - Vector
   - [ ] tmap's `tm_text()`
   - [ ] tmap's `tm_symbols()` / `tm_dots()` on polygon shapes (centroids)
-  - [ ] an alpha a color carries itself (`colour = "#FF000080"`): only the
-    `alpha` aesthetic and tmap's `fill_alpha`/`col_alpha` are carried over
+  - [ ] an alpha carried by the colors of a scale (a palette of
+    `"#RRGGBBAA"` colors) or by a label's text / background color: only a
+    constant `fill` / `colour`'s own alpha, the `alpha` aesthetic and
+    tmap's `fill_alpha`/`col_alpha` are carried over
 - Raster
   - [ ] `geom_spatraster()` on a multi-layer SpatRaster (tidyterra facets
     by band, so one layer per band); the contour geoms on one too (they do

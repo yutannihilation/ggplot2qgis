@@ -542,8 +542,9 @@ qgs_tmap_marker <- function(shape, size, i) {
 # colors its shape (QGS_PCH$band): an "open" pch has no interior and
 # is stroked with `col`, a "solid" one is filled with `fill` and has no
 # distinct border — so a color mapped to the slot R ignores would render
-# something tmap does not draw, which is an error. An alpha of 0 makes
-# the slot "not drawn", the same as an NA color.
+# something tmap does not draw, which is an error. An alpha of 0 — the
+# layer's, or the constant color's own — makes the slot "not drawn", the
+# same as an NA color.
 qgs_tmap_color_slots <- function(kind, md, marker, color_aes, i) {
   fill <- qgs_tmap_first(md, "fill")
   col <- qgs_tmap_first(md, "col")
@@ -571,6 +572,15 @@ qgs_tmap_color_slots <- function(kind, md, marker, color_aes, i) {
       stroke_alpha <- fill_alpha
     }
   }
+  # A constant color has an alpha channel of its own — "#00000000" is how
+  # tmap spells the interior of tm_borders() and the border of tm_fill() —
+  # which grid multiplies with the layer's alpha.
+  if (!"fill" %in% color_aes) {
+    fill_alpha <- qgs_multiply_alpha(fill_alpha, qgs_color_alpha(fill))
+  }
+  if (!"col" %in% color_aes) {
+    stroke_alpha <- qgs_multiply_alpha(stroke_alpha, qgs_color_alpha(col))
+  }
   if (fill_alpha == 0L) {
     fill <- NULL
   }
@@ -595,8 +605,7 @@ qgs_tmap_na_color <- function(d, ids, lyr, aes, attribute) {
   }
   md <- lyr$mapping_dt
   color <- md[[aes]][match(na_ids[[1L]], md$tmapID__)]
-  if (is.na(color) ||
-      grDevices::col2rgb(color, alpha = TRUE)[4L, 1L] == 0L) {
+  if (is.na(color) || qgs_color_alpha(color) == 0L) {
     return(NULL)
   }
   color
