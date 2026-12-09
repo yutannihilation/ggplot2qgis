@@ -222,19 +222,32 @@ alpha component of the colors it applies to, rather than QGIS's
 symbol-wide opacity — which could not render a translucent fill under
 an opaque border. Which colors it applies to is what the plotting
 package draws with it: ggplot2 gives a polygon's interior its \code{alpha}
-and leaves the border opaque, applies it to a line's own color, and to
-both colors of a point marker; tmap's two alphas belong to \code{fill} and
-\code{col} respectively. Like the other constants, an \code{alpha} that varies by
+but not its border, applies it to a line's own color, and to both
+colors of a point marker; tmap's two alphas belong to \code{fill} and \code{col}
+respectively. Like the other constants, an \code{alpha} that varies by
 feature is dropped down to the first feature's value, with a warning.
 
+An alpha a constant color carries itself (\code{fill = "#FF000080"},
+\code{colour = "transparent"}) is carried over the way the plotting package
+combines the two: in ggplot2 an \code{alpha} replaces it wherever that
+\code{alpha} applies, and tmap multiplies it with \code{fill_alpha} / \code{col_alpha}.
+This is also how tmap spells what it does not draw: the interior of
+\code{tm_borders()} and the border of \code{tm_fill()} are fully transparent
+colors.
+
 An alpha of 0 means "not drawn", like an NA color, and a layer with
-nothing left to draw is an error. The classes of a graduated or
+nothing left to draw is an error. A fully transparent constant color
+(\code{"transparent"}, \code{"#00000000"}) has an alpha of 0 too, so a layer
+drawn only in such colors is an error as well — e.g. an invisible
+rectangle that only widens the plot's range. Leave such a layer out of
+the plot and set the range with \code{\link[ggplot2:coord_sf]{ggplot2::coord_sf()}}'s \code{xlim}/\code{ylim}
+instead, which the project's view follows. The classes of a graduated or
 categorized renderer carry the alpha too, as does the data-defined
 color expression of \code{gradient_style = "continuous"}, but the
 renderer's \verb{[source]} color ramp stays opaque: it is the palette rather
 than the rendering opacity, so re-classifying the layer in QGIS drops
-the transparency. An alpha a color carries itself
-(\code{colour = "#FF000080"}) is not carried over — only its RGB part is.
+the transparency. The alpha of a color that a scale maps the data to is
+not carried over — only its RGB part is.
 }
 
 \section{Text and labels}{
